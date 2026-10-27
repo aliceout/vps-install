@@ -147,6 +147,18 @@ install -d -m 755 /etc/letsencrypt/renewal-hooks/pre
 ln -sf /usr/local/sbin/certbot-refresh-creds \
        /etc/letsencrypt/renewal-hooks/pre/refresh-creds
 
+# Deploy-hook certbot renew : recharge nginx apres chaque cert effectivement
+# renouvele. Sans ca, le cert neuf est ecrit sur disque mais nginx continue de
+# servir l'ancien (garde en memoire) jusqu'au prochain reload, et le site
+# finit par presenter un cert expire alors que le renouvellement a reussi.
+# nginx -t d'abord : un vhost casse ailleurs ne doit pas faire tomber nginx.
+install -d -m 755 /etc/letsencrypt/renewal-hooks/deploy
+cat > /etc/letsencrypt/renewal-hooks/deploy/reload-nginx <<'EOF'
+#!/bin/sh
+nginx -t >/dev/null 2>&1 && systemctl reload nginx
+EOF
+chmod 755 /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
+
 # Run un premier refresh maintenant, pour que /etc/certbot/creds/ soit pret
 # si des services veulent emettre des certs avec le nouveau systeme.
 /usr/local/sbin/certbot-refresh-creds >/dev/null 2>&1 || true
