@@ -161,4 +161,4 @@ et MariaDB (`mariadb-dump` de la base applicative) qui tourne, dans
 dossiers data bruts peut etre incoherente : en cas de doute a la restauration,
 repars du dump. Un dump en echec n'empeche pas le backup (le precedent est garde).
 
-Non couvert : les volumes Docker nommes hors de `SOURCE_PATH` (ex MinIO de korai).
+Non couvert : les volumes Docker nommes hors de `SOURCE_PATH` (ex un volume `docker volume` non monte depuis `SOURCE_PATH`).

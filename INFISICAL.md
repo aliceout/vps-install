@@ -63,12 +63,6 @@ Le bootstrap et les services hebergent sur le VPS tirent tous leurs secrets depu
           GIT_PROVIDER         # github | gitlab
           WORKFLOW             # optionnel, filtre sur nom CI
           BRANCH               # optionnel, filtre sur branche
-      korai/                   # Korai (Docker multi-containers, deploy via webhook)
-        ADDRESS, DOMAIN, DNS_PROVIDER, DNS_TOKEN_NAME, PORT
-        INFISICAL_API_URL, INFISICAL_PROJECT_ID,
-        INFISICAL_CLIENT_ID, INFISICAL_CLIENT_SECRET, INFISICAL_ENV
-        hook/                  # config webhook (idem)
-          REPO, WEBHOOK_SECRET, SCRIPT, GIT_PROVIDER, ...
       <service-avec-data>/     # services stateful (Ghost, Wiki, etc.)
         ADDRESS, DOMAIN, DNS_PROVIDER, DNS_TOKEN_NAME
         ... autres secrets applicatifs ...
@@ -181,7 +175,7 @@ Le receiver webhooks tourne potentiellement sur plusieurs hosts (`vps` et `serve
 
 Chaque service qui se redeploit via webhook met sa config webhook sous `/services/<nom>/hook/` (et non plus dans `/services/webhooks/<slug>/`). Le receiver scanne `/services/*/hook/` a `services install/update webhooks` pour generer un sink `/etc/secrets/webhooks/<nom>.env` par service-avec-hook.
 
-**Filtre par host** : seuls les services dont le hook script `<svc>.sh` est publie localement dans `/var/lib/services/webhooks/hooks/` sont pris en compte. Donc le VPS ne genere que les sinks pour ses propres services (`2mains`, `nodea`, `korai`, `work`...) et le server ne genere que les siens, meme si l'arborescence Infisical `/services/*` contient les hooks de tous les hosts.
+**Filtre par host** : seuls les services dont le hook script `<svc>.sh` est publie localement dans `/var/lib/services/webhooks/hooks/` sont pris en compte. Donc le VPS ne genere que les sinks pour ses propres services (`2mains`, `nodea`, `work`...) et le server ne genere que les siens, meme si l'arborescence Infisical `/services/*` contient les hooks de tous les hosts.
 
 | Cle | Type | Role |
 |-----|------|------|
