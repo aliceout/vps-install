@@ -125,8 +125,16 @@ d'UFW : un `ports: - "8060:80"` est joignable depuis internet meme avec
 `ufw default deny`. Les regles `DOCKER-USER` posees par `30_ufw_crowdsec.sh`
 n'y changent rien (elles ne renvoient que vers les `ufw route`).
 
-La protection est donc dans `/etc/docker/daemon.json` : `"ip": "127.0.0.1"`.
-Un port publie sans IP n'ecoute qu'en local (nginx fait le reverse proxy).
+La protection est donc dans `/etc/docker/daemon.json` :
+
+- `"ip": "127.0.0.1"` pour le reseau `bridge` par defaut ;
+- `"default-network-opts"` -> `com.docker.network.bridge.host_binding_ipv4:
+  127.0.0.1` pour les reseaux crees par compose (`"ip"` ne s'y applique
+  PAS). Seuls les reseaux crees apres ce reglage en beneficient : un reseau
+  plus ancien doit etre recree (`docker compose down && docker compose up -d`,
+  jamais `-v`). `40_docker.sh` liste les ports Docker encore exposes.
+
+Un port publie sans IP n'ecoute alors qu'en local (nginx fait le reverse proxy).
 Pour exposer volontairement un port (ex syncthing 22000), il faut l'ecrire
 explicitement : `"0.0.0.0:22000:22000"` et `"[::]:22000:22000"`.
 

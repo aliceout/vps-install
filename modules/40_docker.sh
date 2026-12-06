@@ -32,12 +32,24 @@ apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin do
 # un `ports: - "8060:80"` sans IP etait donc joignable depuis internet malgre
 # `ufw default deny`. Avec ce defaut, seuls les ports publies explicitement sur
 # 0.0.0.0 / [::] sont exposes (cas voulu, ex syncthing 22000) ; tout le reste
-# n'est joignable que par nginx en local. S'applique aux containers au
-# prochain (re)demarrage -> le restart de docker ci-dessous le fait.
+# n'est joignable que par nginx en local.
+#
+# ATTENTION : "ip" ne vaut QUE pour le reseau `bridge` par defaut. Les stacks
+# compose tournent sur leurs propres reseaux (<projet>_default...), qui
+# publient sur 0.0.0.0 + [::] sauf si le reseau porte l'option
+# com.docker.network.bridge.host_binding_ipv4 -> "default-network-opts" la
+# pose sur tout NOUVEAU reseau bridge. Un reseau existant garde ses options :
+# il faut le recreer (`docker compose down` puis `up -d`, sans -v) pour que
+# ses ports passent en local.
 install -d -m 755 /etc/docker
 cat > /etc/docker/daemon.json <<'EOF'
 {
   "ip": "127.0.0.1",
+  "default-network-opts": {
+    "bridge": {
+      "com.docker.network.bridge.host_binding_ipv4": "127.0.0.1"
+    }
+  },
   "log-driver": "json-file",
   "log-opts": {
     "max-size": "10m",
@@ -47,8 +59,19 @@ cat > /etc/docker/daemon.json <<'EOF'
 EOF
 chmod 644 /etc/docker/daemon.json
 
+# Reseaux bridge crees avant "default-network-opts" : leurs ports publies
+# sans IP restent exposes. On ne les recree pas ici (ca impose un down/up de
+# chaque stack) : on liste les ports Docker ecoutant sur toutes les
+# interfaces (y compris les expositions voulues, ex syncthing 22000).
+warn_exposed_ports() {
+  docker ps --format '{{.Names}}\t{{.Ports}}' \
+    | grep -E '(0\.0\.0\.0|\[::\]):[0-9]' \
+    | sed 's/^/AVERTISSEMENT: port Docker expose (voulu ? sinon `docker compose down \&\& up -d`, sans -v) : /' || true
+}
+
 systemctl enable --now docker
 systemctl restart docker
+warn_exposed_ports
 usermod -aG docker "$VPS_USER"
 
 # Cron quotidien : prune images / containers / build cache / volumes non
