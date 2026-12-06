@@ -18,6 +18,25 @@ fi
 echo "UFW + regles minimales (SSH $SSH_PORT, HTTP/HTTPS)"
 apt-get install -y ufw nftables
 
+# ufw-init charge after*.rules AVANT user*.rules : un hook
+# `-A DOCKER-USER -j ufw-user-forward` (pose par ce module) reference une
+# chaine qui n'existe pas encore -> iptables-restore rejette tout le fichier
+# et ufw.service passe en failed. On declare donc la chaine dans after*.rules
+# (user*.rules la re-declare et la remplit ensuite).
+# Appele AVANT toute commande ufw : quand UFW est actif, `ufw default` /
+# `ufw allow` rechargent deja le firewall et echoueraient (set -e).
+fix_ufw_after_rules() {
+  local f
+  for f in /etc/ufw/after.rules /etc/ufw/after6.rules; do
+    [[ -f "$f" ]] && grep -q "DOCKER-USER" "$f" || continue
+    if ! grep -q '^:ufw-user-forward ' "$f"; then
+      sed -i '0,/^\*filter$/s//*filter\n:ufw-user-forward - [0:0]/' "$f"
+    fi
+    chown root:root "$f"; chmod 640 "$f"
+  done
+}
+fix_ufw_after_rules
+
 # Idempotent : on ne reset PAS si UFW tourne deja. 'ufw --force reset' vide
 # toutes les regles avant de re-appliquer -> fenetre d'exposition pendant le
 # re-bootstrap d'un host vivant. Les commandes 'ufw default' et 'ufw allow'
@@ -51,11 +70,8 @@ if [[ "${DOCKER_ENABLED:-0}" -eq 1 ]]; then
   echo "UFW + Docker (hook DOCKER-USER ; exposition controlee par daemon.json)"
   sed -i -E 's/^DEFAULT_FORWARD_POLICY=.*/DEFAULT_FORWARD_POLICY="DROP"/' /etc/default/ufw
 
-  # ufw-init charge after*.rules AVANT user*.rules : ufw-user-forward n'existe
-  # pas encore quand le hook est lu -> iptables-restore echoue sur tout le
-  # fichier et ufw.service passe en failed (au boot comme a chaque reload).
-  # Il faut donc declarer la chaine dans after*.rules (user*.rules la
-  # re-declare et la remplit ensuite) : fait dans la boucle juste apres.
+  # Le hook a besoin de la declaration de ufw-user-forward : ajoutee par
+  # fix_ufw_after_rules juste apres ce bloc.
   for f in /etc/ufw/after.rules /etc/ufw/after6.rules; do
     [[ -f "$f" ]] || continue
     if ! grep -q "DOCKER-USER" "$f"; then
@@ -73,15 +89,7 @@ if [[ "${DOCKER_ENABLED:-0}" -eq 1 ]]; then
   done
 fi
 
-# Hors du bloc DOCKER_ENABLED : un run standalone (DOCKER_ENABLED absent) doit
-# aussi reparer un hook pose par une ancienne version, sinon enable echoue.
-for f in /etc/ufw/after.rules /etc/ufw/after6.rules; do
-  [[ -f "$f" ]] && grep -q "DOCKER-USER" "$f" || continue
-  if ! grep -q '^:ufw-user-forward ' "$f"; then
-    sed -i '0,/^\*filter$/s//*filter\n:ufw-user-forward - [0:0]/' "$f"
-  fi
-  chown root:root "$f"; chmod 640 "$f"
-done
+fix_ufw_after_rules
 
 # enable (ou reload si deja actif) APRES le patch d'after*.rules. Pas de
 # `|| true` : un echec de chargement doit faire echouer le module, sinon le
