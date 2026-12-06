@@ -159,12 +159,15 @@ export INFISICAL_CLIENT_ID INFISICAL_CLIENT_SECRET
 
 say_info "Authentification Infisical..."
 INFISICAL_AUTH_ERR="$(mktemp)"
+# Creds passes par variables d'environnement (lues nativement par le CLI) et
+# non par --client-id/--client-secret : un argument de ligne de commande est
+# visible de tous les users locaux via `ps` / /proc/<pid>/cmdline.
 INFISICAL_ACCESS_TOKEN="$(
+  INFISICAL_UNIVERSAL_AUTH_CLIENT_ID="$INFISICAL_CLIENT_ID" \
+  INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET="$INFISICAL_CLIENT_SECRET" \
   infisical login \
     --method=universal-auth \
     --domain="$INFISICAL_ADDRESS" \
-    --client-id="$INFISICAL_CLIENT_ID" \
-    --client-secret="$INFISICAL_CLIENT_SECRET" \
     --plain </dev/null 2>"$INFISICAL_AUTH_ERR" || true
 )"
 if [[ -z "$INFISICAL_ACCESS_TOKEN" ]]; then
@@ -419,6 +422,15 @@ if [[ "$ROOT_DIR" != "/opt/vps-install" ]]; then
   rm -rf /opt/vps-install
   cp -a "$ROOT_DIR" /opt/vps-install
 fi
+
+# Le repo est execute par root (crons via les symlinks /usr/local/sbin/*,
+# `services` via sudo, source des service.conf) : il doit appartenir a root
+# et n'etre modifiable par personne d'autre. Sinon tout process du VPS_USER
+# (webhooks, hooks de deploy exposes a internet) peut injecter du code qui
+# tournera en root au prochain cron. Mise a jour : sudo git -C /opt/vps-install pull
+# (ou `services self-update`).
+chown -R root:root /opt/vps-install
+chmod -R go-w /opt/vps-install
 
 # Wrapper /usr/local/bin/services : accessible depuis n'importe quel shell,
 # auto-sudo si lance par un user non-root.

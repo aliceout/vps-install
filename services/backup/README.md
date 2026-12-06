@@ -152,3 +152,13 @@ services remove backup
 ```
 
 Stoppe le cron et retire les scripts locaux. **Ne touche pas au miroir cote home** (a vider manuellement si besoin).
+
+## Dumps des bases de donnees
+
+Avant chaque rsync, `backup-rsync` dumpe chaque container Postgres (`pg_dumpall`)
+et MariaDB (`mariadb-dump` de la base applicative) qui tourne, dans
+`<SOURCE_PATH>/_db-dumps/<container>.sql.gz` (root, 600). Une copie a chaud des
+dossiers data bruts peut etre incoherente : en cas de doute a la restauration,
+repars du dump. Un dump en echec n'empeche pas le backup (le precedent est garde).
+
+Non couvert : les volumes Docker nommes hors de `SOURCE_PATH` (ex MinIO de korai).

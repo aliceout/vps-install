@@ -5,7 +5,9 @@ set -euo pipefail
 VPS_USER="${VPS_USER:-$(cat /etc/infisical/vps-user 2>/dev/null || true)}"
 
 echo "Node.js + pm2"
-NODE_MAJOR="20"
+# Node 24 (LTS). Node 20 est en fin de vie (plus de correctifs de securite
+# depuis avril 2026) alors qu'il fait tourner le receiver webhooks expose.
+NODE_MAJOR="24"
 install -m 0755 -d /usr/share/keyrings
 curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /usr/share/keyrings/nodesource.gpg
 chmod a+r /usr/share/keyrings/nodesource.gpg

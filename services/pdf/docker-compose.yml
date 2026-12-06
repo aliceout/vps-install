@@ -4,10 +4,19 @@ services:
     container_name: pdf
     restart: unless-stopped
     environment:
-      - SECURITY_ENABLELOGIN=false
-      - DOCKER_ENABLE_SECURITY=false
+      # Login obligatoire : le service est expose publiquement par nginx.
+      # Compte admin initial cree au 1er demarrage avec login active, depuis
+      # PDF_ADMIN_USER / PDF_ADMIN_PASSWORD (Infisical /services/pdf/, exportes
+      # par install.sh). Sans ces valeurs Stirling creerait admin/stirling,
+      # que n'importe qui pourrait utiliser avant toi -> install.sh refuse.
+      - SECURITY_ENABLELOGIN=true
+      - DOCKER_ENABLE_SECURITY=true
+      - SECURITY_INITIALLOGIN_USERNAME=${PDF_ADMIN_USER:-}
+      - SECURITY_INITIALLOGIN_PASSWORD=${PDF_ADMIN_PASSWORD:-}
       - INSTALL_BOOK_AND_ADVANCED_HTML_OPS=false
       - LANGS=en_GB
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "127.0.0.1:8097:8080"
     volumes:

@@ -46,3 +46,16 @@ fs.suid_dumpable = 0
 EOF
 
 sysctl --system >/dev/null
+
+# --- systemd-resolved : pas de LLMNR / mDNS ---------------------------------
+# LLMNR ecoute sur 0.0.0.0:5355 (TCP+UDP) par defaut : inutile sur un serveur
+# (resolution de noms LAN facon Windows) et surface d'ecoute en plus.
+if systemctl is-enabled --quiet systemd-resolved 2>/dev/null; then
+  install -d -m 755 /etc/systemd/resolved.conf.d
+  cat > /etc/systemd/resolved.conf.d/90-vps-hardening.conf <<'EOF'
+[Resolve]
+LLMNR=no
+MulticastDNS=no
+EOF
+  systemctl restart systemd-resolved
+fi

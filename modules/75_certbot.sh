@@ -122,8 +122,7 @@ chmod 644 /etc/letsencrypt/email 2>/dev/null || true
 # Fichier domains.ini : liste les apex a renouveler en bulk.
 # certbot-wildcard ajoute automatiquement les apex qu'il gere.
 if [[ ! -f /etc/letsencrypt/domains.ini ]]; then
-  cp -a "$ROOT_DIR/config/certbot/domains.ini" /etc/letsencrypt/domains.ini
-  chmod 600 /etc/letsencrypt/domains.ini
+  install -m 600 -o root -g root "$ROOT_DIR/config/certbot/domains.ini" /etc/letsencrypt/domains.ini
 fi
 
 # Helpers multi-provider : les symlinks vers /opt/vps-install/scripts/ font

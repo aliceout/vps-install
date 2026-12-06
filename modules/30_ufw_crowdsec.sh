@@ -42,7 +42,15 @@ fi
 ufw --force enable
 
 if [[ "${DOCKER_ENABLED:-0}" -eq 1 ]]; then
-  echo "UFW + Docker (pas de bypass)"
+  # ATTENTION : les regles DOCKER-USER ci-dessous n'empechent PAS Docker de
+  # contourner UFW. ufw-user-forward ne contient que les regles `ufw route`
+  # (aucune ici) : un paquet vers un port publie y passe sans match, puis
+  # RETURN -> la chaine DOCKER l'accepte. La vraie protection est le bind par
+  # defaut sur 127.0.0.1 ("ip" dans /etc/docker/daemon.json, module
+  # 40_docker.sh) : un port Docker n'est expose que s'il est publie
+  # explicitement sur 0.0.0.0 / [::]. On garde le hook DOCKER-USER pour
+  # pouvoir ajouter des `ufw route` si besoin.
+  echo "UFW + Docker (hook DOCKER-USER ; exposition controlee par daemon.json)"
   sed -i -E 's/^DEFAULT_FORWARD_POLICY=.*/DEFAULT_FORWARD_POLICY="DROP"/' /etc/default/ufw
 
   if ! grep -q "DOCKER-USER" /etc/ufw/after.rules; then
@@ -110,7 +118,9 @@ if [[ "${WEB_ENABLED:-1}" -eq 1 ]]; then
   install -d -m 755 /etc/crowdsec/parsers/s02-enrich
   for wl in "$ROOT_DIR"/config/crowdsec/whitelists/*.yaml; do
     [ -e "$wl" ] || continue
-    cp -a "$wl" "/etc/crowdsec/parsers/s02-enrich/$(basename "$wl")"
+    # install (pas cp -a) : une whitelist modifiable par le VPS_USER
+    # permettrait de desactiver CrowdSec -> root:root.
+    install -m 644 -o root -g root "$wl" "/etc/crowdsec/parsers/s02-enrich/$(basename "$wl")"
   done
 fi
 

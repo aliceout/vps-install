@@ -190,8 +190,8 @@ install_server() {
   # Config par defaut (install-if-absent pour preserver les overrides locaux)
   for env_name in backup-borg nextcloud-snapshot; do
     if [[ ! -f "/etc/server-backup/${env_name}.env" ]]; then
-      cp -a "$ROOT_DIR/config/server-backup/${env_name}.env" "/etc/server-backup/${env_name}.env"
-      chmod 644 "/etc/server-backup/${env_name}.env"
+      # install (pas cp -a) : fichier source par les scripts root -> root:root.
+      install -m 644 -o root -g root "$ROOT_DIR/config/server-backup/${env_name}.env" "/etc/server-backup/${env_name}.env"
     fi
   done
 

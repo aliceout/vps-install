@@ -19,6 +19,8 @@ Internet
    v
 [nginx / sshd]                 les services ecoutent
    |                           nginx a HSTS + headers durcis (security.conf)
+   |                           containers Docker : bind 127.0.0.1 par defaut
+   |                           (Docker contourne UFW, cf "Docker et UFW")
    v
 [CrowdSec]                     scan les logs et decide qui bannir
    |
@@ -26,7 +28,7 @@ Internet
 [Kernel hardening]             sysctl anti-spoofing, anti-flood, masquage infos
    |
    v
-[Audit: rkhunter / debsecan / lynis]   scans reguliers + logs, pas de prise d'action
+[Audit: AIDE / lynis]          integrite fichiers + audit, logs + digest Telegram
 ```
 
 ## Ce qui tourne sans intervention
@@ -37,11 +39,12 @@ Internet
 | Blocklists communautaires | toutes les 2h | CrowdSec tire les IPs bannies par la communaute et par ses partenaires (si enrolle) |
 | Refresh CrowdSec hub | dimanche 04:42 | `cscli hub update && cscli hub upgrade` - maj des scenarios et parsers |
 | Apt update/upgrade | tous les jours 03:17 | `apt-get update` puis `apt-get upgrade -y` |
+| Reboot si requis | tous les jours 04:40 | si `/var/run/reboot-required` (nouveau noyau, libc...) -> reboot. Opt-out : `touch /etc/vps-install/no-auto-reboot` |
 | Renouvellement certs | quotidien via certbot.timer | Let's Encrypt |
 | DNS auto-sync (A) | toutes les heures | records A Infomaniak alignes sur l'IP publique |
-| rkhunter | quotidien 05:15 | scan rootkits -> `/var/log/audit/rkhunter.log` |
-| debsecan | quotidien 05:30 | CVE vs paquets installes -> `/var/log/audit/debsecan.log` |
+| AIDE | quotidien 05:15 | integrite des fichiers vs baseline -> `/var/log/audit/aide.log` (baseline regeneree le dimanche 06:30) |
 | lynis | dimanche 05:45 | audit complet -> `/var/log/audit/lynis.log` |
+| Digest | quotidien 08:00 | resume Telegram (bans, AIDE, lynis) |
 
 ## Enrollment CrowdSec Console
 
@@ -115,6 +118,48 @@ sudo systemctl reload crowdsec
 
 Les collections de base (`linux`, `sshd`, `nginx`, `base-http-scenarios`, `http-cve`) sont deja installees par le bootstrap.
 
+## Docker et UFW
+
+Docker ecrit ses propres regles iptables pour les ports publies, **avant** celles
+d'UFW : un `ports: - "8060:80"` est joignable depuis internet meme avec
+`ufw default deny`. Les regles `DOCKER-USER` posees par `30_ufw_crowdsec.sh`
+n'y changent rien (elles ne renvoient que vers les `ufw route`).
+
+La protection est donc dans `/etc/docker/daemon.json` : `"ip": "127.0.0.1"`.
+Un port publie sans IP n'ecoute qu'en local (nginx fait le reverse proxy).
+Pour exposer volontairement un port (ex syncthing 22000), il faut l'ecrire
+explicitement : `"0.0.0.0:22000:22000"` et `"[::]:22000:22000"`.
+
+Verifier :
+
+```bash
+ss -tlnp | grep -vE '127\.0\.0\.|\[::1\]'   # ne doit montrer que SSH, 80, 443 (+ ports voulus)
+```
+
+## Le repo est du code root
+
+`/opt/vps-install` est execute par root (crons via `/usr/local/sbin/*` qui
+pointent dans `scripts/`, `services` via sudo). Il appartient donc a `root:root`
+sans ecriture pour les autres (`bootstrap.sh` et `services` le re-imposent a
+chaque passage). Mise a jour :
+
+```bash
+services self-update          # = sudo git -C /opt/vps-install pull --ff-only
+```
+
+Consequence : ce qui est pousse sur `main` finit execute en root au prochain
+`self-update`. Le compte GitHub est donc aussi sensible qu'un acces root.
+
+## Risques acceptes
+
+- **Une seule identite Infisical** pour tout le projet (le cloisonnement par
+  projet est payant) : root sur un host = lecture de tous les secrets, y compris
+  ceux des autres hosts.
+- **Cle SSH GitHub de compte** (pas une deploy key par repo) deployee sur chaque
+  host : root sur un host = ecriture sur tous les repos du compte.
+- **Scripts d'install tiers** `curl | sh` (Infisical, CrowdSec) au 1er bootstrap
+  uniquement, depuis les domaines officiels en HTTPS.
+
 ## Kernel hardening
 
 Config dans `/etc/sysctl.d/99-hardening.conf`. Pour verifier qu'elle est active :
@@ -132,16 +177,13 @@ Pour tout voir : `sudo sysctl -a | grep -f <(cut -d= -f1 /etc/sysctl.d/99-harden
 - **CrowdSec** plutot que fail2ban : les blocklists sont communautaires et mises a jour en continu, pas un cron qui tire 3 fichiers une fois par jour. Detection HTTP couverte out-of-the-box (brute-force logins web, scanners, CVE connues).
 - **UFW + nftables** : UFW pour la conf simple (allow SSH / 80 / 443), nftables comme moteur bas niveau (le bouncer CrowdSec s'integre dedans sans conflit).
 - **Kernel sysctl** : durcissement gratuit, set-and-forget.
-- **Pas d'unattended-upgrades** : le cron `apt upgrade` en place est suffisant et evite le comportement de reboot forcee d'unattended-upgrades.
+- **Cron `apt upgrade` + reboot-if-required** : les mises a jour sont appliquees chaque nuit, et le reboot n'a lieu que si un paquet l'exige. Sans le reboot, les nouveaux noyaux restaient installes mais jamais charges.
 
 ## Lire les rapports d'audit
 
 ```bash
-# Rootkits / anomalies systeme (rkhunter)
-sudo tail -n 100 /var/log/audit/rkhunter.log
-
-# CVE non patchees (debsecan)
-sudo tail -n 50 /var/log/audit/debsecan.log
+# Integrite des fichiers (AIDE)
+sudo tail -n 100 /var/log/audit/aide.log
 
 # Audit systeme complet (lynis)
 sudo tail -n 50 /var/log/audit/lynis.log
@@ -195,9 +237,10 @@ Sans ca, les renouvellements cron (tous les 60j) casseront silencieusement la nu
 
 ## Ce qui n'est PAS fait
 
-- Pas de backup offsite (volontaire tant qu'aucune donnee persistante n'est hebergee).
 - Pas de WAF niveau applicatif type ModSecurity (CrowdSec + appsec couvre l'essentiel).
-- Pas de AIDE / auditd (file integrity monitoring) : overkill pour un VPS perso.
+- Pas d'auditd.
+- Pas de mise a jour automatique des images Docker (`:latest` non re-pull) : `services update <nom>`, ou le service `watchtower`.
+- Pas de durcissement generalise des containers (`no-new-privileges`, `cap_drop`, `read_only`) : a ajouter service par service apres test (fait pour `pdf`).
 - Pas de 2FA SSH : on assume que ta cle privee est protegee sur ton laptop. Si tu veux un cran au-dessus, ajoute `pam_google_authenticator`.
 - Pas d'alerting CrowdSec temps-reel vers Telegram ou autre : a activer via `cscli notifications` si besoin (le digest quotidien ci-dessous inclut par contre le count des bans actifs).
 

@@ -64,6 +64,14 @@ if grep -qE '^# vps-bootstrap: route github\.com' "$CONFIG_FILE"; then
   echo "Ancien bloc Host github.com (legacy) retire."
 fi
 
+# Cles d'hote publiees par les forges (docs GitHub / GitLab). Epinglees au
+# lieu d'un `ssh-keyscan` (trust-on-first-use) : un MITM pendant le bootstrap
+# ne peut pas faire accepter sa cle.
+declare -A PINNED_HOSTKEYS=(
+  [github.com]="github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+  [gitlab.com]="gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf"
+)
+
 # Deploie chaque provider configure
 KH_TMP="$(mktemp)"
 [[ -s "$SSH_DIR/known_hosts" ]] && cat "$SSH_DIR/known_hosts" > "$KH_TMP"
@@ -92,7 +100,15 @@ for pair in "${PROVIDER_LIST[@]}"; do
   echo "Deploie cle SSH ${host} (source: /infra/vps/${key_var})"
   install -m 600 -o "$VPS_USER" -g "$VPS_USER" /dev/stdin "$key_path" <<< "$privkey"
 
-  ssh-keyscan -t ed25519,rsa "$host" 2>/dev/null >> "$KH_TMP" || true
+  if [[ -n "${PINNED_HOSTKEYS[$host]:-}" ]]; then
+    # Retire d'eventuelles anciennes entrees (keyscan rsa/ed25519) pour ce host
+    # puis ajoute la cle epinglee.
+    grep -vE "^${host//./\\.}[ ,]" "$KH_TMP" > "$KH_TMP.f" || true
+    mv "$KH_TMP.f" "$KH_TMP"
+    printf '%s\n' "${PINNED_HOSTKEYS[$host]}" >> "$KH_TMP"
+  else
+    ssh-keyscan -t ed25519 "$host" 2>/dev/null >> "$KH_TMP" || true
+  fi
 
   CFG_CONTENT+="Host ${host}"$'\n'
   CFG_CONTENT+="    HostName ${host}"$'\n'

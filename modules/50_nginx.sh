@@ -17,9 +17,13 @@ install -d /etc/nginx/certificat
 # webhooks y clonent les repos + y build)
 install -d -o "$VPS_USER" -g "$VPS_USER" -m 755 /var/www
 
-# Includes (repo -> /etc/nginx/...)
-cp -a "$ROOT_DIR/nginx/include/." /etc/nginx/include/
-cp -a "$ROOT_DIR/nginx/conf/common.conf" /etc/nginx/conf.d/common.conf
+# Includes (repo -> /etc/nginx/...). Pas de cp -a : il conserverait le
+# proprietaire du repo, or ces fichiers sont inclus par le master nginx (root)
+# -> root:root et non modifiables par le VPS_USER.
+cp -r --no-preserve=mode,ownership "$ROOT_DIR/nginx/include/." /etc/nginx/include/
+chown -R root:root /etc/nginx/include
+chmod -R u=rwX,go=rX /etc/nginx/include
+install -m 644 -o root -g root "$ROOT_DIR/nginx/conf/common.conf" /etc/nginx/conf.d/common.conf
 
 # Charge les vhosts de /etc/nginx/conf/ (evite le jeu sites-available/sites-enabled).
 # Les vhosts eux-memes sont deployes par scripts/service.sh lors de l'install

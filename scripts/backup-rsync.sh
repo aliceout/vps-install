@@ -82,6 +82,51 @@ fi
 SOURCE_PATH="${SOURCE_PATH%/}/"
 REMOTE_PATH="${REMOTE_PATH%/}"
 
+# --- Dumps logiques des bases ----------------------------------------------
+# Copier a chaud le dossier data d'un Postgres/MariaDB qui tourne donne une
+# copie potentiellement incoherente (non restaurable). On dumpe donc chaque
+# base en SQL dans $SOURCE_PATH/_db-dumps/ avant le rsync ; les dossiers data
+# bruts restent copies en plus (restauration rapide si coherents).
+# Detection par l'env de l'image officielle : PG_MAJOR (postgres),
+# MARIADB_VERSION (mariadb). Un echec de dump n'empeche pas le backup.
+DUMP_DIR="${SOURCE_PATH}_db-dumps"
+dump_databases() {
+  command -v docker >/dev/null 2>&1 || return 0
+  install -d -m 700 -o root -g root "$DUMP_DIR"
+  local c env kind tmp rc ok=0 ko=0
+  for c in $(docker ps --format '{{.Names}}'); do
+    env="$(docker inspect "$c" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null || true)"
+    if grep -q '^PG_MAJOR=' <<<"$env"; then
+      kind=postgres
+    elif grep -q '^MARIADB_VERSION=' <<<"$env"; then
+      kind=mariadb
+    else
+      continue
+    fi
+    tmp="$DUMP_DIR/.${c}.sql.gz.tmp"
+    rc=0
+    if [[ "$kind" == postgres ]]; then
+      docker exec "$c" sh -c 'exec pg_dumpall -U "${POSTGRES_USER:-postgres}"' | gzip > "$tmp"
+      rc=${PIPESTATUS[0]}
+    else
+      # MYSQL_PWD : mot de passe hors ligne de commande (sinon visible via ps).
+      docker exec "$c" sh -c 'MYSQL_PWD="$MARIADB_PASSWORD" exec mariadb-dump --single-transaction --routines --events --no-tablespaces -u"$MARIADB_USER" "$MARIADB_DATABASE"' | gzip > "$tmp"
+      rc=${PIPESTATUS[0]}
+    fi
+    if [[ $rc -eq 0 && -s "$tmp" ]]; then
+      chmod 600 "$tmp"
+      mv -f "$tmp" "$DUMP_DIR/${c}.sql.gz"
+      ok=$((ok+1))
+    else
+      rm -f "$tmp"
+      echo "Backup: AVERTISSEMENT dump $kind '$c' en echec (le dump precedent est garde)" >&2
+      ko=$((ko+1))
+    fi
+  done
+  echo "[$(date -Is)] dumps DB : ${ok} OK, ${ko} en echec -> ${DUMP_DIR}/"
+}
+dump_databases || echo "Backup: AVERTISSEMENT dumps DB en echec, rsync quand meme" >&2
+
 # --- ssh-agent ephemere -----------------------------------------------------
 
 eval "$(ssh-agent -s)" >/dev/null

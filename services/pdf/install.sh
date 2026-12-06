@@ -10,8 +10,25 @@ COMPOSE="docker compose -f $SERVICE_DIR/docker-compose.yml -p $SERVICE_NAME"
 
 export DATA_DIR
 
+# Identifiants du compte admin initial (cf docker-compose.yml). Lus depuis le
+# fichier synce par l'agent Infisical (/services/pdf/).
+load_admin_creds() {
+  if [[ -r "${SECRETS_FILE:-}" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$SECRETS_FILE"
+    set +a
+  fi
+  if [[ -z "${PDF_ADMIN_USER:-}" || -z "${PDF_ADMIN_PASSWORD:-}" ]]; then
+    echo "ERREUR: PDF_ADMIN_USER / PDF_ADMIN_PASSWORD absents de Infisical /services/pdf/." >&2
+    echo "Le login est obligatoire (service public) : ajoute-les puis relance." >&2
+    exit 1
+  fi
+}
+
 case "$ACTION" in
   install|update)
+    load_admin_creds
     install -d -m 755 \
       "$DATA_DIR" "$DATA_DIR/configs" "$DATA_DIR/logs" "$DATA_DIR/tessdata"
     cd "$SERVICE_DIR"

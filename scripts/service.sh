@@ -58,6 +58,18 @@ if [[ $EUID -ne 0 ]]; then
   exit 1
 fi
 
+# Le repo est execute en root (symlinks /usr/local/sbin/* lances par cron,
+# source des service.conf ci-dessous) : il doit appartenir a root et n'etre
+# modifiable par personne d'autre, sinon un process du VPS_USER (webhooks,
+# hooks de deploy exposes a internet) peut y injecter du code root.
+# Auto-reparation a chaque appel de `services`.
+secure_repo() {
+  [[ "$ROOT_DIR" == "/opt/vps-install" ]] || return 0
+  chown -R root:root "$ROOT_DIR"
+  chmod -R go-w "$ROOT_DIR"
+}
+secure_repo
+
 install -d -m 755 "$INSTALLED_DIR"
 
 # --------- helpers ---------
@@ -400,10 +412,14 @@ apply_nginx() {
   # soit charge.
   if [[ -d "$ROOT_DIR/nginx/include" ]]; then
     install -d /etc/nginx/include
-    cp -a "$ROOT_DIR/nginx/include/." /etc/nginx/include/
+    # Pas de cp -a : il conserverait le proprietaire du repo. Ces fichiers
+    # sont inclus par le master nginx (root) -> root:root, non modifiables.
+    cp -r --no-preserve=mode,ownership "$ROOT_DIR/nginx/include/." /etc/nginx/include/
+    chown -R root:root /etc/nginx/include
+    chmod -R u=rwX,go=rX /etc/nginx/include
   fi
   if [[ -f "$ROOT_DIR/nginx/conf/common.conf" && -d /etc/nginx/conf.d ]]; then
-    cp -a "$ROOT_DIR/nginx/conf/common.conf" /etc/nginx/conf.d/common.conf
+    install -m 644 -o root -g root "$ROOT_DIR/nginx/conf/common.conf" /etc/nginx/conf.d/common.conf
   fi
 
   # Rendu du vhost : substitue __KEY__ par la valeur depuis /etc/secrets/<name>.env
@@ -732,6 +748,7 @@ Commandes:
   update <nom>             met a jour un service
   remove <nom>             desinstalle un service
   status <nom>             statut d'un service
+  self-update              git pull du repo /opt/vps-install (en root)
 EOF
 }
 
@@ -768,6 +785,14 @@ main() {
     status)
       [[ $# -ge 1 ]] || { usage; exit 1; }
       action_status "$1"
+      ;;
+    self-update)
+      # Le repo appartient a root (cf secure_repo) : le VPS_USER ne peut plus
+      # faire `git pull` lui-meme, on passe par ici. --ff-only : refuse tout
+      # historique diverge plutot que de merger silencieusement.
+      git -C "$ROOT_DIR" pull --ff-only
+      secure_repo
+      git -C "$ROOT_DIR" log -1 --format='Repo a jour : %h %s'
       ;;
     -h|--help|help) usage ;;
     *) usage; exit 1 ;;

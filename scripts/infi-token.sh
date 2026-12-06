@@ -92,12 +92,14 @@ install -d -m 700 "$CACHE_DIR"
 CID="$(cat "$CLIENT_ID_FILE")"
 CSEC="$(cat "$CLIENT_SECRET_FILE")"
 
+# Creds par variables d'environnement (lues nativement par le CLI), pas en
+# arguments : la ligne de commande est lisible par tous via `ps`.
 TOKEN="$(
+  INFISICAL_UNIVERSAL_AUTH_CLIENT_ID="$CID" \
+  INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET="$CSEC" \
   infisical login \
     --method=universal-auth \
     --domain="$ADDR" \
-    --client-id="$CID" \
-    --client-secret="$CSEC" \
     --plain --silent 2>/dev/null || true
 )"
 

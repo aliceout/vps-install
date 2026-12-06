@@ -26,9 +26,18 @@ apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin do
 # indefiniment (un container bavard peut bouffer 10 GB en quelques semaines).
 # Affecte UNIQUEMENT les containers crees apres ce restart de docker.
 # 10 MB max par fichier, 3 fichiers = 30 MB max par container.
+#
+# "ip": "127.0.0.1" : adresse de bind PAR DEFAUT des ports publies. Docker
+# insere ses propres regles iptables (DNAT + ACCEPT) qui court-circuitent UFW :
+# un `ports: - "8060:80"` sans IP etait donc joignable depuis internet malgre
+# `ufw default deny`. Avec ce defaut, seuls les ports publies explicitement sur
+# 0.0.0.0 / [::] sont exposes (cas voulu, ex syncthing 22000) ; tout le reste
+# n'est joignable que par nginx en local. S'applique aux containers au
+# prochain (re)demarrage -> le restart de docker ci-dessous le fait.
 install -d -m 755 /etc/docker
 cat > /etc/docker/daemon.json <<'EOF'
 {
+  "ip": "127.0.0.1",
   "log-driver": "json-file",
   "log-opts": {
     "max-size": "10m",
