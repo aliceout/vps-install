@@ -39,8 +39,6 @@ if [[ "${WEB_FIREWALL_ENABLED:-${WEB_ENABLED:-1}}" -eq 1 ]]; then
   ufw allow 443/tcp
 fi
 
-ufw --force enable
-
 if [[ "${DOCKER_ENABLED:-0}" -eq 1 ]]; then
   # ATTENTION : les regles DOCKER-USER ci-dessous n'empechent PAS Docker de
   # contourner UFW. ufw-user-forward ne contient que les regles `ufw route`
@@ -53,36 +51,39 @@ if [[ "${DOCKER_ENABLED:-0}" -eq 1 ]]; then
   echo "UFW + Docker (hook DOCKER-USER ; exposition controlee par daemon.json)"
   sed -i -E 's/^DEFAULT_FORWARD_POLICY=.*/DEFAULT_FORWARD_POLICY="DROP"/' /etc/default/ufw
 
-  if ! grep -q "DOCKER-USER" /etc/ufw/after.rules; then
-    awk '
-      BEGIN{added=0}
-      /^\*filter/ {print; next}
-      /^COMMIT/ && !added {
-        print ":DOCKER-USER - [0:0]"
-        print "-A DOCKER-USER -j ufw-user-forward"
-        print "-A DOCKER-USER -j RETURN"
-        added=1
-      }
-      {print}
-    ' /etc/ufw/after.rules > /etc/ufw/after.rules.tmp && mv /etc/ufw/after.rules.tmp /etc/ufw/after.rules
-  fi
-
-  if [[ -f /etc/ufw/after6.rules ]] && ! grep -q "DOCKER-USER" /etc/ufw/after6.rules; then
-    awk '
-      BEGIN{added=0}
-      /^\*filter/ {print; next}
-      /^COMMIT/ && !added {
-        print ":DOCKER-USER - [0:0]"
-        print "-A DOCKER-USER -j ufw-user-forward"
-        print "-A DOCKER-USER -j RETURN"
-        added=1
-      }
-      {print}
-    ' /etc/ufw/after6.rules > /etc/ufw/after6.rules.tmp && mv /etc/ufw/after6.rules.tmp /etc/ufw/after6.rules
-  fi
+  # ufw-init charge after*.rules AVANT user*.rules : ufw-user-forward n'existe
+  # pas encore quand le hook est lu -> iptables-restore echoue sur tout le
+  # fichier et ufw.service passe en failed (au boot comme a chaque reload).
+  # Il faut donc declarer la chaine dans after*.rules (user*.rules la
+  # re-declare et la remplit ensuite). Repare aussi les fichiers deja patches
+  # par une ancienne version de ce module.
+  for f in /etc/ufw/after.rules /etc/ufw/after6.rules; do
+    [[ -f "$f" ]] || continue
+    if ! grep -q "DOCKER-USER" "$f"; then
+      awk '
+        BEGIN{added=0}
+        /^COMMIT/ && !added {
+          print ":DOCKER-USER - [0:0]"
+          print "-A DOCKER-USER -j ufw-user-forward"
+          print "-A DOCKER-USER -j RETURN"
+          added=1
+        }
+        {print}
+      ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    fi
+    if ! grep -q '^:ufw-user-forward ' "$f"; then
+      sed -i '0,/^\*filter$/s//*filter\n:ufw-user-forward - [0:0]/' "$f"
+    fi
+    chown root:root "$f"; chmod 640 "$f"
+  done
 fi
 
-systemctl reload ufw || true
+# enable (ou reload si deja actif) APRES le patch d'after*.rules. Pas de
+# `|| true` : un echec de chargement doit faire echouer le module, sinon le
+# firewall reste a moitie charge sans que personne ne le voie.
+ufw --force enable
+ufw reload
+systemctl is-active --quiet ufw || systemctl restart ufw
 
 # --- CrowdSec : detection + bouncer nftables ----------------------------------
 
