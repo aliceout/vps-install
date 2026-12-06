@@ -55,8 +55,7 @@ if [[ "${DOCKER_ENABLED:-0}" -eq 1 ]]; then
   # pas encore quand le hook est lu -> iptables-restore echoue sur tout le
   # fichier et ufw.service passe en failed (au boot comme a chaque reload).
   # Il faut donc declarer la chaine dans after*.rules (user*.rules la
-  # re-declare et la remplit ensuite). Repare aussi les fichiers deja patches
-  # par une ancienne version de ce module.
+  # re-declare et la remplit ensuite) : fait dans la boucle juste apres.
   for f in /etc/ufw/after.rules /etc/ufw/after6.rules; do
     [[ -f "$f" ]] || continue
     if ! grep -q "DOCKER-USER" "$f"; then
@@ -71,12 +70,18 @@ if [[ "${DOCKER_ENABLED:-0}" -eq 1 ]]; then
         {print}
       ' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
     fi
-    if ! grep -q '^:ufw-user-forward ' "$f"; then
-      sed -i '0,/^\*filter$/s//*filter\n:ufw-user-forward - [0:0]/' "$f"
-    fi
-    chown root:root "$f"; chmod 640 "$f"
   done
 fi
+
+# Hors du bloc DOCKER_ENABLED : un run standalone (DOCKER_ENABLED absent) doit
+# aussi reparer un hook pose par une ancienne version, sinon enable echoue.
+for f in /etc/ufw/after.rules /etc/ufw/after6.rules; do
+  [[ -f "$f" ]] && grep -q "DOCKER-USER" "$f" || continue
+  if ! grep -q '^:ufw-user-forward ' "$f"; then
+    sed -i '0,/^\*filter$/s//*filter\n:ufw-user-forward - [0:0]/' "$f"
+  fi
+  chown root:root "$f"; chmod 640 "$f"
+done
 
 # enable (ou reload si deja actif) APRES le patch d'after*.rules. Pas de
 # `|| true` : un echec de chargement doit faire echouer le module, sinon le
