@@ -81,7 +81,12 @@ usermod -aG docker "$VPS_USER"
 # --volumes + --filter "until=..." (ERROR: The "until" filter is not supported
 # with "--volumes"). Donc :
 #   1. system prune --filter until=48h (images, containers, networks, build cache)
-#   2. volume prune sans filtre (volumes orphelins, plus agressif)
+#   2. volume prune SANS -a : seuls les volumes ANONYMES orphelins partent.
+#      Les volumes NOMMES sont toujours gardes : Nextcloud AIO impose des
+#      volumes nommes pour sa base et /var/www/html, et supprime puis recree
+#      ses conteneurs pendant ses mises a jour. Avec -a, un prune tombant dans
+#      cette fenetre effacerait la base Nextcloud. Un volume nomme orphelin se
+#      supprime a la main (docker volume rm).
 # Cadence quotidienne (et plus */2j) car avec des deploys frequents (chaque
 # push GHCR Nodea = 2 images sha-XXXX de ~500MB), une fenetre de 2j laisse
 # accumuler ~10 GB d'images orphelines avant le prochain prune.
@@ -91,7 +96,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Quotidien 04:00 - prune docker complet (system + volumes + buildx), wrappes
 # Healthchecks. Filtre until=48h garde 2j de rollback.
-0 4 * * * root /usr/local/sbin/hc-run docker-prune bash -c '/usr/bin/docker system prune -af --filter "until=48h" && /usr/bin/docker volume prune -af' >> /var/log/docker-prune.log 2>&1
+0 4 * * * root /usr/local/sbin/hc-run docker-prune bash -c '/usr/bin/docker system prune -af --filter "until=48h" && /usr/bin/docker volume prune -f' >> /var/log/docker-prune.log 2>&1
 5 4 * * * root /usr/local/sbin/hc-run docker-buildx-prune /usr/bin/docker buildx prune -af --filter "until=48h" >> /var/log/docker-prune.log 2>&1
 EOF
 # Cleanup ancien nom (rename vps-* -> sans prefixe puisque tourne sur VPS + Server)

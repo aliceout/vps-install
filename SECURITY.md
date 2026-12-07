@@ -185,6 +185,7 @@ Pour tout voir : `sudo sysctl -a | grep -f <(cut -d= -f1 /etc/sysctl.d/99-harden
 - **CrowdSec** plutot que fail2ban : les blocklists sont communautaires et mises a jour en continu, pas un cron qui tire 3 fichiers une fois par jour. Detection HTTP couverte out-of-the-box (brute-force logins web, scanners, CVE connues).
 - **UFW + nftables** : UFW pour la conf simple (allow SSH / 80 / 443), nftables comme moteur bas niveau (le bouncer CrowdSec s'integre dedans sans conflit).
 - **Kernel sysctl** : durcissement gratuit, set-and-forget.
+- **Cron `docker-prune`** : `system prune -af` (images, conteneurs, reseaux de plus de 48h) mais `volume prune -f` **sans `-a`** : seuls les volumes anonymes orphelins sont supprimes. Les volumes nommes sont gardes, car Nextcloud AIO y met sa base et `/var/www/html` et recree ses conteneurs pendant ses mises a jour.
 - **Cron `apt upgrade` + reboot-if-required** : les mises a jour sont appliquees chaque nuit, et le reboot n'a lieu que si un paquet l'exige. Sans le reboot, les nouveaux noyaux restaient installes mais jamais charges.
 
 ## Lire les rapports d'audit
