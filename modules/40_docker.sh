@@ -9,7 +9,7 @@ echo "Docker (repo officiel Docker) + compose plugin"
 apt-get remove -y docker.io docker-compose docker-doc podman-docker containerd runc || true
 
 install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --batch --yes --dearmor -o /etc/apt/keyrings/docker.gpg
 chmod a+r /etc/apt/keyrings/docker.gpg
 
 ARCH="$(dpkg --print-architecture)"

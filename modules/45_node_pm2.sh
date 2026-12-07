@@ -9,7 +9,7 @@ echo "Node.js + pm2"
 # depuis avril 2026) alors qu'il fait tourner le receiver webhooks expose.
 NODE_MAJOR="24"
 install -m 0755 -d /usr/share/keyrings
-curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /usr/share/keyrings/nodesource.gpg
+curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --batch --yes --dearmor -o /usr/share/keyrings/nodesource.gpg
 chmod a+r /usr/share/keyrings/nodesource.gpg
 
 cat > /etc/apt/sources.list.d/nodesource.list <<EOF
