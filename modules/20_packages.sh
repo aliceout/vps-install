@@ -12,7 +12,7 @@ apt-get install -y \
 
 echo "Depot azlux pour docker-ctop"
 install -m 0755 -d /usr/share/keyrings
-curl -fsSL https://azlux.fr/repo.gpg.key | gpg --dearmor -o /usr/share/keyrings/azlux-archive-keyring.gpg
+curl -fsSL https://azlux.fr/repo.gpg.key | gpg --batch --yes --dearmor -o /usr/share/keyrings/azlux-archive-keyring.gpg
 ARCH="$(dpkg --print-architecture)"
 CODENAME="$(lsb_release -cs)"
 cat > /etc/apt/sources.list.d/azlux.list <<EOF

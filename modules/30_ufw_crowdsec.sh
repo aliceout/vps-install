@@ -9,7 +9,9 @@ ROOT_DIR="${ROOT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 # en env. On le lit alors depuis sshd -T (config effective, prend en compte
 # tous les drop-ins). Last resort: 22.
 if [[ -z "${SSH_PORT:-}" ]]; then
-  SSH_PORT="$(sshd -T 2>/dev/null | awk 'tolower($1) == "port" { print $2; exit }')"
+  # awk lit toute la sortie (pas d'exit) : un exit precoce fait recevoir
+  # SIGPIPE a sshd, et avec pipefail le module s'arretait sans message.
+  SSH_PORT="$(sshd -T 2>/dev/null | awk 'tolower($1) == "port" && !p { print $2; p = 1 }' || true)"
   SSH_PORT="${SSH_PORT:-22}"
 fi
 # WEB_FIREWALL_ENABLED + DOCKER_ENABLED ont deja leur defaults dans les
