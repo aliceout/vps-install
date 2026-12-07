@@ -562,7 +562,9 @@ apply_nginx() {
   if nginx -t 2>/dev/null; then
     systemctl reload nginx || true
     echo "Vhost nginx installe: $dst (domaines: ${domains[*]:-aucun})"
-    [[ -n "$prev" ]] && rm -f "$prev"
+    # if (pas `[[ ]] && rm`) : sans ancien vhost, le test vaut 1, la fonction
+    # renvoyait 1 et set -e arretait l'install juste apres le vhost.
+    if [[ -n "$prev" ]]; then rm -f "$prev"; fi
   else
     say_err "nginx -t KO apres ajout de $dst."
     nginx -t 2>&1 | sed 's/^/  /' || true
