@@ -147,7 +147,7 @@ split_fqdn_infomaniak() {
 
 sync_one_infomaniak() {
   local token="$1" fqdn="$2"
-  local pair sub apex domain_id records record_id current_target
+  local pair sub apex records record_id current_target
 
   pair="$(split_fqdn_infomaniak "$token" "$fqdn" 2>/dev/null || true)"
   if [[ -z "$pair" ]]; then
@@ -156,9 +156,12 @@ sync_one_infomaniak() {
   fi
   sub="${pair%|*}"
   apex="${pair#*|}"
-  domain_id="$(find_domain_id_infomaniak "$token" "$apex")"
+  # API v2 (zones) : un jeton avec le seul scope "dns" suffit. L'ancienne
+  # route v1 /1/domain/<id>/dns/record exige le scope "domain" et repondait
+  # 403 -> plus aucun record Infomaniak n'etait synchronise.
+  local zone_path="/2/zones/${apex}/records"
 
-  records="$(api_call_infomaniak "$token" GET "/1/domain/$domain_id/dns/record" 2>/dev/null || true)"
+  records="$(api_call_infomaniak "$token" GET "$zone_path" 2>/dev/null || true)"
   if [[ -z "$records" ]]; then
     log "GET records echoue pour $apex"
     return 1
@@ -178,23 +181,24 @@ sync_one_infomaniak() {
       )) | .target' 2>/dev/null | head -n1)"
 
   local create_payload update_payload
-  create_payload="$(jq -n --arg s "$sub" --arg t "$PUBLIC_IP" --argjson ttl "$TTL" \
+  # v2 : l'apex s'ecrit "." (et non "@").
+  create_payload="$(jq -n --arg s "$([[ "$sub" == "@" ]] && echo . || echo "$sub")" --arg t "$PUBLIC_IP" --argjson ttl "$TTL" \
     '{source:$s, target:$t, type:"A", ttl:$ttl}')"
   update_payload="$(jq -n --arg t "$PUBLIC_IP" --argjson ttl "$TTL" \
     '{target:$t, ttl:$ttl}')"
 
   if [[ -z "$record_id" || "$record_id" == "null" ]]; then
     log "CREATE A $fqdn -> $PUBLIC_IP"
-    api_call_infomaniak "$token" POST "/1/domain/$domain_id/dns/record" "$create_payload" >/dev/null
+    api_call_infomaniak "$token" POST "$zone_path" "$create_payload" >/dev/null
   elif [[ "$current_target" != "$PUBLIC_IP" ]]; then
     log "UPDATE A $fqdn $current_target -> $PUBLIC_IP"
     if [[ "$sub" == "@" ]]; then
       # Apex: PUT renvoie 500 chez Infomaniak. Workaround DELETE + CREATE.
-      api_call_infomaniak "$token" DELETE "/1/domain/$domain_id/dns/record/$record_id" >/dev/null \
+      api_call_infomaniak "$token" DELETE "$zone_path/$record_id" >/dev/null \
         && sleep 1 \
-        && api_call_infomaniak "$token" POST "/1/domain/$domain_id/dns/record" "$create_payload" >/dev/null
+        && api_call_infomaniak "$token" POST "$zone_path" "$create_payload" >/dev/null
     else
-      api_call_infomaniak "$token" PUT "/1/domain/$domain_id/dns/record/$record_id" "$update_payload" >/dev/null
+      api_call_infomaniak "$token" PUT "$zone_path/$record_id" "$update_payload" >/dev/null
     fi
   else
     log "OK     A $fqdn -> $PUBLIC_IP (a jour)"
