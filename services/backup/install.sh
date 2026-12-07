@@ -4,8 +4,9 @@
 #   - HOST_TYPE=vps     : push rsync (miroir) vers le home server via SSH (creds
 #                         dans Infisical /infra/vps/backup/). 4x/jour.
 #   - HOST_TYPE=server  : backup local (borg rotatif + tar.xz rotating + raid
-#                         sur SSD externe + snapshot Nextcloud AIO). Tout en
-#                         local sur le home server, pas de creds reseau.
+#                         sur SSD externe). Tout en local sur le home server,
+#                         pas de creds reseau. Le snapshot Nextcloud AIO
+#                         (03:30) est dans le service nextcloud.
 #
 # Recu en env: ACTION, SERVICE_NAME, SERVICE_DIR, SECRETS_FILE, VPS_USER
 
@@ -82,7 +83,7 @@ status_vps() {
 }
 
 # ============================================================================
-# Variante server : backup local (borg + rotating + raid + nc-snapshot)
+# Variante server : backup local (borg ; le snapshot Nextcloud AIO est dans le service nextcloud)
 # ============================================================================
 
 # Configure la RECEPTION des backups pousses par le VPS (rsync over ssh).
@@ -178,8 +179,8 @@ install_server() {
   install -d -m 755 /var/log/server-backup
   install -d /usr/local/sbin
 
-  # Symlinks scripts
-  for s in backup-borg nextcloud-snapshot; do
+  # Symlinks scripts (nextcloud-snapshot : gere par le service nextcloud)
+  for s in backup-borg; do
     chmod +x "$ROOT_DIR/scripts/${s}.sh"
     ln -sf "$ROOT_DIR/scripts/${s}.sh" "/usr/local/sbin/${s}"
   done
@@ -188,7 +189,7 @@ install_server() {
   rm -f /usr/local/sbin/backup-raid /usr/local/sbin/backup-rotating
 
   # Config par defaut (install-if-absent pour preserver les overrides locaux)
-  for env_name in backup-borg nextcloud-snapshot; do
+  for env_name in backup-borg; do
     if [[ ! -f "/etc/server-backup/${env_name}.env" ]]; then
       # install (pas cp -a) : fichier source par les scripts root -> root:root.
       install -m 644 -o root -g root "$ROOT_DIR/config/server-backup/${env_name}.env" "/etc/server-backup/${env_name}.env"
@@ -210,10 +211,6 @@ EOF
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-# Quotidien 03:30 - snapshot Nextcloud AIO (pg_dump + tar volumes critiques)
-# AVANT le backup borg pour qu'il soit inclus dans l'archive du jour.
-30 3 * * * root /usr/local/sbin/hc-run nextcloud-snapshot /usr/local/sbin/nextcloud-snapshot
-
 # Quotidien 04:00 - backup borg rotatif (mount-on-demand sur Backup-SSD,
 # umount complet apres -> SSD invisible le reste du temps).
 0 4 * * * root /usr/local/sbin/hc-run backup-borg /usr/local/sbin/backup-borg
@@ -225,16 +222,15 @@ EOF
 
   echo "Backup server installe."
   echo "- Config : /etc/server-backup/*.env (a editer pour overrider UUID, folders, retention)"
-  echo "- Scripts : backup-borg (mount-on-demand), nextcloud-snapshot"
-  echo "- Cron : /etc/cron.d/server-backup (2 jobs : 03:30 nc-snapshot, 04:00 borg)"
+  echo "- Scripts : backup-borg (mount-on-demand)"
+  echo "- Cron : /etc/cron.d/server-backup (04:00 borg)"
+  echo "- Snapshot Nextcloud AIO (03:30) : service nextcloud"
   echo "- Logs : /var/log/server-backup/"
 }
 
 remove_server() {
   rm -f /etc/cron.d/server-backup /etc/logrotate.d/server-backup
-  for s in backup-borg nextcloud-snapshot; do
-    rm -f "/usr/local/sbin/${s}"
-  done
+  rm -f /usr/local/sbin/backup-borg
   # Aussi les obsoletes au cas ou ils trainent encore d'une ancienne install
   rm -f /usr/local/sbin/backup-raid /usr/local/sbin/backup-rotating
   echo "Backup server cron + scripts retires. /etc/server-backup/ et /var/log/server-backup/ preserves."
@@ -245,7 +241,7 @@ status_server() {
   [[ -f /etc/cron.d/server-backup ]] && cat /etc/cron.d/server-backup || echo "(pas installe)"
   echo
   echo "=== Scripts deployes ==="
-  for s in backup-borg nextcloud-snapshot; do
+  for s in backup-borg; do
     if [[ -L "/usr/local/sbin/${s}" ]]; then
       echo "  $s -> $(readlink -f "/usr/local/sbin/${s}")"
     else

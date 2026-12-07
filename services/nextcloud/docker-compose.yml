@@ -1,0 +1,43 @@
+# Nextcloud AIO : seul le mastercontainer est decrit ici. Il cree et gere
+# lui-meme les autres conteneurs (nextcloud-aio-apache, -nextcloud, -database,
+# ...) sur son propre reseau "nextcloud-aio" : ils ne sont PAS dans ce compose.
+#
+# Interpolation (${...}) depuis /etc/secrets/nextcloud.env (Infisical
+# /services/nextcloud/), passe en --env-file par install.sh.
+#
+# Contraintes AIO (ne pas changer) :
+#   - container_name nextcloud-aio-mastercontainer
+#   - volume nomme nextcloud_aio_mastercontainer (backup integre AIO)
+#   - NEXTCLOUD_DATADIR : fixe a la premiere installation, ne plus le modifier
+#     (install.sh refuse si la valeur differe de celle du conteneur en place).
+# Le projet compose s'appelle "nextcloud" (-p nextcloud) : c'est le nom de
+# l'ancienne install manuelle (/var/www/docker/nextcloud), donc la reprise
+# adopte le conteneur, le volume et le reseau existants.
+
+services:
+  nextcloud-aio-mastercontainer:
+    image: nextcloud/all-in-one:latest
+    init: true
+    restart: always
+    container_name: nextcloud-aio-mastercontainer
+    volumes:
+      - nextcloud_aio_mastercontainer:/mnt/docker-aio-config
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    # Interface AIO : local uniquement, servie par nginx sur AIO_ADDRESS.
+    # Le mastercontainer a acces au socket Docker : ne jamais publier ce port
+    # sur toutes les interfaces.
+    ports:
+      - "127.0.0.1:${AIO_PORT}:8080"
+    environment:
+      APACHE_PORT: ${PORT}
+      APACHE_IP_BINDING: 127.0.0.1
+      NEXTCLOUD_DATADIR: ${NEXTCLOUD_DATADIR}
+      NEXTCLOUD_STARTUP_APPS: deck twofactor_totp tasks calendar contacts notes
+      NEXTCLOUD_ADDITIONAL_PHP_EXTENSIONS: imagick
+
+volumes:
+  nextcloud_aio_mastercontainer:
+    name: nextcloud_aio_mastercontainer
